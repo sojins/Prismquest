@@ -16,10 +16,10 @@ async function api(path, options = {}) {
 }
 
 export default function ParentApp() {
-  const [pending, setPending] = useState({ points: 0, mission_requests: [] });
+  const [pending, setPending] = useState({ points: 0, mission_requests: [], reward_requests: [] });
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(true);
-  const [processingId, setProcessingId] = useState(null);
+  const [processingKey, setProcessingKey] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -44,28 +44,35 @@ export default function ParentApp() {
     [pending.mission_requests]
   );
 
-  const decide = async (requestId, decision) => {
+  const pendingRewardCost = useMemo(
+    () => pending.reward_requests.reduce((sum, item) => sum + item.cost, 0),
+    [pending.reward_requests]
+  );
+
+  const decide = async (type, requestId, decision) => {
     if (!pin.trim()) {
       setError('부모 PIN을 입력해 주세요.');
       return;
     }
 
-    setProcessingId(requestId);
+    const processingKey = `${type}-${requestId}`;
+    setProcessingKey(processingKey);
     setMessage('');
     setError('');
     try {
-      const result = await api('decide-mission.php', {
+      const endpoint = type === 'mission' ? 'decide-mission.php' : 'decide-reward.php';
+      const result = await api(endpoint, {
         method: 'POST',
         body: JSON.stringify({ request_id: requestId, decision, pin })
       });
       setMessage(decision === 'approved'
-        ? `승인했습니다. 현재 ${result.points}P예요.`
-        : '요청을 거절했습니다.');
+        ? `${type === 'mission' ? '승인' : '사용 승인'}했습니다. 현재 ${result.points}P예요.`
+        : `${type === 'mission' ? '요청을' : '보상 사용을'} 거절했습니다.`);
       await loadPending();
     } catch (err) {
       setError(err.message);
     } finally {
-      setProcessingId(null);
+      setProcessingKey(null);
     }
   };
 
@@ -80,7 +87,7 @@ export default function ParentApp() {
         <div className="score-card">
           <span>현재 포인트</span>
           <strong>{pending.points} P</strong>
-          <small>승인 대기 +{pendingPoints} P</small>
+          <small>미션 +{pendingPoints}P · 보상 -{pendingRewardCost}P 대기</small>
         </div>
       </header>
 
@@ -128,17 +135,17 @@ export default function ParentApp() {
                 <div className="approval-actions">
                   <button
                     className="reject-button"
-                    disabled={processingId === request.id}
-                    onClick={() => decide(request.id, 'rejected')}
+                    disabled={processingKey === `mission-${request.id}`}
+                    onClick={() => decide('mission', request.id, 'rejected')}
                   >
                     거절
                   </button>
                   <button
                     className="approve-button"
-                    disabled={processingId === request.id}
-                    onClick={() => decide(request.id, 'approved')}
+                    disabled={processingKey === `mission-${request.id}`}
+                    onClick={() => decide('mission', request.id, 'approved')}
                   >
-                    {processingId === request.id ? '처리 중...' : '승인'}
+                    {processingKey === `mission-${request.id}` ? '처리 중...' : '승인'}
                   </button>
                 </div>
               </article>
@@ -147,6 +154,49 @@ export default function ParentApp() {
         )}
 
         <button className="text-button" onClick={loadPending}>새로고침</button>
+      </section>
+
+      <section className="panel">
+        <div className="section-heading">
+          <h2>보상 사용 대기</h2>
+          <span>{pending.reward_requests.length}건</span>
+        </div>
+
+        {loading ? (
+          <p className="empty">보상 요청을 불러오는 중...</p>
+        ) : pending.reward_requests.length === 0 ? (
+          <div className="empty-state">
+            <strong>대기 중인 보상 요청이 없습니다.</strong>
+            <span>아이가 보상을 요청하면 여기에 표시됩니다.</span>
+          </div>
+        ) : (
+          <div className="approval-list">
+            {pending.reward_requests.map((request) => (
+              <article className="approval-card" key={request.id}>
+                <div>
+                  <strong>{request.name}</strong>
+                  <span>{request.requested_at} · -{request.cost}P</span>
+                </div>
+                <div className="approval-actions">
+                  <button
+                    className="reject-button"
+                    disabled={processingKey === `reward-${request.id}`}
+                    onClick={() => decide('reward', request.id, 'rejected')}
+                  >
+                    거절
+                  </button>
+                  <button
+                    className="approve-button"
+                    disabled={processingKey === `reward-${request.id}`}
+                    onClick={() => decide('reward', request.id, 'approved')}
+                  >
+                    {processingKey === `reward-${request.id}` ? '처리 중...' : '사용 승인'}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
     </main>
   );

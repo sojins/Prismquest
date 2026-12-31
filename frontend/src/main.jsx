@@ -6,16 +6,16 @@ import './styles.css';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api';
 
-const rewards = [
-  { points: 10, name: '아이프리 1판' },
-  { points: 25, name: '아이프리 2판' },
-  { points: 50, name: '용산 원정권' }
-];
-
 const statusLabel = {
   pending: '승인 대기',
   approved: '승인 완료',
-  rejected: '다시 도전'
+  rejected: '다시 요청 가능'
+};
+
+const rewardStatusLabel = {
+  pending: '승인 대기',
+  approved: '사용 완료',
+  rejected: '다시 요청 가능'
 };
 
 async function api(path, options = {}) {
@@ -36,6 +36,7 @@ function App() {
   const [selected, setSelected] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [rewardSubmitting, setRewardSubmitting] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -108,6 +109,26 @@ function App() {
     }
   };
 
+  const requestReward = async (reward) => {
+    if (reward.status === 'pending') return;
+
+    setRewardSubmitting(reward.id);
+    setError('');
+    setMessage('');
+    try {
+      await api('request-reward.php', {
+        method: 'POST',
+        body: JSON.stringify({ reward_id: reward.id })
+      });
+      setMessage(`${reward.name} 사용을 부모님께 요청했어요.`);
+      await loadState();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRewardSubmitting(null);
+    }
+  };
+
   if (loading) {
     return <main className="app-shell"><section className="panel status-panel">프리즘 미션을 불러오는 중...</section></main>;
   }
@@ -172,12 +193,22 @@ function App() {
           <span>차감은 부모 승인 후</span>
         </div>
         <div className="reward-grid">
-          {rewards.map((reward) => (
-            <article className="reward-card" key={reward.points}>
+          {state.rewards?.map((reward) => (
+            <article className="reward-card" key={reward.id}>
               <strong>{reward.name}</strong>
-              <span>{reward.points} P</span>
-              <button disabled={state.points < reward.points}>
-                {state.points >= reward.points ? '곧 사용 가능' : '포인트 부족'}
+              <span>{reward.cost} P</span>
+              {reward.status && <small className={`status ${reward.status}`}>
+                {rewardStatusLabel[reward.status]}
+              </small>}
+              <button
+                disabled={reward.status === 'pending' || rewardSubmitting === reward.id || state.points < reward.cost}
+                onClick={() => requestReward(reward)}
+              >
+                {rewardSubmitting === reward.id
+                  ? '요청 중...'
+                  : reward.status === 'pending'
+                    ? '승인 대기 중'
+                    : state.points >= reward.cost ? '사용 요청' : '포인트 부족'}
               </button>
             </article>
           ))}
